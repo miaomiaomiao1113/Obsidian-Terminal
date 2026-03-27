@@ -1,0 +1,9 @@
+node_modules/
+dist/
+main.js
+styles.css
+!.obsidian/
+.obsidian/workspace
+.obsidian/workspace.json
+.DS_Store
+*.log

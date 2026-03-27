@@ -1,0 +1,28 @@
+{
+	"name": "obsidian-terminal",
+	"version": "1.0.0",
+	"description": "Obsidian 内嵌 PowerShell 终端插件，基于 xterm.js + node-pty",
+	"main": "main.js",
+	"type": "module",
+	"scripts": {
+		"dev": "node esbuild.config.mjs && node postbuild.mjs",
+		"build": "tsc -noEmit -skipLibCheck && node esbuild.config.mjs production && node postbuild.mjs",
+		"rebuild-pty": "electron-rebuild -m . -o node-pty"
+	},
+	"keywords": [],
+	"license": "MIT",
+	"devDependencies": {
+		"@electron/rebuild": "^3.7.1",
+		"@types/node": "^20.11.0",
+		"esbuild": "0.25.5",
+		"tslib": "2.4.0",
+		"typescript": "^5.8.3"
+	},
+	"dependencies": {
+		"@xterm/addon-fit": "^0.10.0",
+		"@xterm/addon-web-links": "^0.11.0",
+		"node-pty": "^1.1.0",
+		"obsidian": "latest",
+		"xterm": "^5.3.0"
+	}
+}
