@@ -52,15 +52,16 @@ export class TerminalView extends ItemView {
 		// 创建 xterm.js 终端实例
 		this.terminal = new Terminal({
 			cursorBlink: true,
-			cursorStyle: "block",
+			cursorStyle: "bar",
 			fontSize: 14,
 			fontFamily: "'Cascadia Code', 'Fira Code', 'JetBrains Mono', 'Consolas', monospace",
 			lineHeight: 1.2,
 			letterSpacing: 0,
 			scrollback: 5000,
 			allowProposedApi: true,
+			allowTransparency: true,
 			theme: {
-				background: "#000000",
+				background: "transparent",
 				foreground: "#cdd6f4",
 				cursor: "#f5e0dc",
 				cursorAccent: "#000000",

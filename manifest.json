@@ -1,6 +1,6 @@
 {
 	"id": "obsidian-terminal",
-	"name": "Terminal",
+	"name": "Custom Terminal",
 	"version": "1.0.0",
 	"minAppVersion": "0.15.0",
 	"description": "在 Obsidian 中嵌入 PowerShell 终端，基于 xterm.js 和 node-pty",

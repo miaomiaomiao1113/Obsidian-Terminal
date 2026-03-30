@@ -3,7 +3,6 @@
 	"version": "1.0.0",
 	"description": "Obsidian 内嵌 PowerShell 终端插件，基于 xterm.js + node-pty",
 	"main": "main.js",
-	"type": "module",
 	"scripts": {
 		"dev": "node esbuild.config.mjs && node postbuild.mjs",
 		"build": "tsc -noEmit -skipLibCheck && node esbuild.config.mjs production && node postbuild.mjs",

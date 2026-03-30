@@ -36,8 +36,11 @@ function initPty(options: any) {
 
 	const pty = loadNodePty(pluginDir);
 	const shell = detectShell();
+	
+	// 如果是 PowerShell，则传入 -NoLogo 参数以隐藏顶部的版权和版本提示信息
+	const args = shell.includes("pwsh") || shell.includes("powershell") ? ["-NoLogo"] : [];
 
-	ptyProcess = pty.spawn(shell, [], {
+	ptyProcess = pty.spawn(shell, args, {
 		name: "xterm-256color",
 		cols: cols || 80,
 		rows: rows || 24,
