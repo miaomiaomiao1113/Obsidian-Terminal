@@ -84,3 +84,33 @@ if (fs.existsSync(oldPtyLib)) {
 
 console.log(`\n✓ 共复制 ${copied} 个文件到插件目录`);
 console.log(`  目标: ${destNodePty}`);
+
+// == 自动部署到 Obsidian 插件目录 ==
+const obsidianPluginDir = path.join(
+	process.env.USERPROFILE || process.env.HOME || "",
+	"Documents", "Obsidian Vault One", ".obsidian", "plugins", "obsidian-terminal"
+);
+
+if (fs.existsSync(obsidianPluginDir)) {
+	const filesToDeploy = ["main.js", "ptyHost.js", "styles.css", "manifest.json"];
+	console.log("\n正在部署到 Obsidian 插件目录...");
+	for (const file of filesToDeploy) {
+		const src = path.join(outputDir, file);
+		const dest = path.join(obsidianPluginDir, file);
+		if (fs.existsSync(src)) {
+			fs.copyFileSync(src, dest);
+			console.log(`  ✓ ${file}`);
+		}
+	}
+	// 同步 node_modules/node-pty 到插件目录
+	try {
+		const pluginNodePty = path.join(obsidianPluginDir, "node_modules", "node-pty");
+		copyDirSync(destNodePty, pluginNodePty);
+		console.log(`  ✓ node_modules/node-pty`);
+	} catch (e) {
+		console.log(`  ⚠ 跳过 node_modules/node-pty (可能正被 Obsidian 占用)`);
+	}
+	console.log(`✓ 部署完成: ${obsidianPluginDir}`);
+} else {
+	console.log(`\n⚠ 未找到 Obsidian 插件目录，跳过自动部署: ${obsidianPluginDir}`);
+}

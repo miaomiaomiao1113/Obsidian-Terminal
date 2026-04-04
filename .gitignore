@@ -7,3 +7,4 @@ styles.css
 .obsidian/workspace.json
 .DS_Store
 *.log
+.claude/

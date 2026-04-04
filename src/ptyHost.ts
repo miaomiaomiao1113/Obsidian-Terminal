@@ -1,92 +1,167 @@
-import * as path from "path";
 import * as os from "os";
+import * as path from "path";
 
-// 这是一个独立的 Node.js 进程文件，专门用来运行 node-pty
-// 通过 IPC 与主进程通信，避免 Electron renderer 的限制
+type HostMessage =
+	| { type: "data"; data: string }
+	| { type: "error"; message: string }
+	| { type: "exit"; exitCode: number }
+	| { type: "ready"; pid: number };
+
+interface InitOptions {
+	pluginDir?: string;
+	cols?: number;
+	rows?: number;
+	cwd?: string;
+}
+
+const EXIT_FLUSH_TIMEOUT_MS = 48;
 
 let ptyProcess: any = null;
+let pendingIpcMessages = 0;
+let pendingExitCode: number | null = null;
+let exitMessageSent = false;
+let hardExitTimer: NodeJS.Timeout | null = null;
 
-// 从宿主插件发送过来的初始化消息
-process.on("message", (msg: any) => {
-	if (msg.type === "init") {
+process.on("message", (message: any) => {
+	if (message?.type === "init") {
 		try {
-			initPty(msg.options);
+			initPty(message.options as InitOptions);
 		} catch (error) {
-			process.send?.({ type: "error", message: error instanceof Error ? error.message : String(error) });
+			sendMessage({
+				type: "error",
+				message: error instanceof Error ? error.message : String(error),
+			});
 		}
-	} else if (msg.type === "write") {
-		if (ptyProcess) {
-			ptyProcess.write(msg.data);
+		return;
+	}
+
+	if (message?.type === "write") {
+		ptyProcess?.write(message.data);
+		return;
+	}
+
+	if (message?.type === "resize") {
+		if (!ptyProcess) {
+			return;
 		}
-	} else if (msg.type === "resize") {
-		if (ptyProcess) {
-			try {
-				ptyProcess.resize(msg.cols, msg.rows);
-			} catch (e) {
-				// 忽略 resize 时的偶尔错误
-			}
+
+		try {
+			ptyProcess.resize(message.cols, message.rows);
+		} catch {
+			// Ignore resize races while the process is shutting down.
 		}
-	} else if (msg.type === "kill") {
+		return;
+	}
+
+	if (message?.type === "kill") {
 		quit();
 	}
 });
 
-function initPty(options: any) {
-	const { pluginDir, cols, rows, cwd } = options;
-
-	const pty = loadNodePty(pluginDir);
+function initPty(options: InitOptions): void {
+	const pty = loadNodePty(options.pluginDir ?? "");
 	const shell = detectShell();
-	
-	// 如果是 PowerShell，则传入 -NoLogo 参数以隐藏顶部的版权和版本提示信息
 	const args = shell.includes("pwsh") || shell.includes("powershell") ? ["-NoLogo"] : [];
 
 	ptyProcess = pty.spawn(shell, args, {
 		name: "xterm-256color",
-		cols: cols || 80,
-		rows: rows || 24,
-		cwd: cwd || os.homedir(),
+		cols: options.cols || 80,
+		rows: options.rows || 24,
+		cwd: options.cwd || os.homedir(),
 		env: process.env,
-		useConpty: true, // Windows 10+ 推荐的后端，底层会用到 worker_threads
+		useConpty: true,
 	});
 
-	// 将终端的输出转发给父进程
 	ptyProcess.onData((data: string) => {
-		process.send?.({ type: "data", data });
+		sendMessage({ type: "data", data });
 	});
 
-	// 终端进程结束
-	ptyProcess.onExit((e: { exitCode: number }) => {
-		process.send?.({ type: "exit", exitCode: e.exitCode });
-		quit();
+	ptyProcess.onExit((event: { exitCode: number }) => {
+		requestExit(event.exitCode);
 	});
 
-	// 通知主进程已成功启动
-	process.send?.({ type: "ready", pid: ptyProcess.pid });
+	sendMessage({
+		type: "ready",
+		pid: ptyProcess.pid,
+	});
+}
+
+function sendMessage(message: HostMessage, onSent?: () => void): void {
+	if (!process.send) {
+		onSent?.();
+		return;
+	}
+
+	pendingIpcMessages++;
+	process.send(message, (error) => {
+		pendingIpcMessages = Math.max(0, pendingIpcMessages - 1);
+		if (error) {
+			console.error("Failed to send IPC message from ptyHost:", error);
+		}
+		onSent?.();
+		maybeSendExit();
+	});
+}
+
+function requestExit(exitCode: number): void {
+	pendingExitCode = exitCode;
+	if (!hardExitTimer) {
+		hardExitTimer = setTimeout(() => {
+			if (exitMessageSent) {
+				return;
+			}
+
+			sendExitMessage(exitCode);
+		}, EXIT_FLUSH_TIMEOUT_MS);
+	}
+
+	maybeSendExit();
+}
+
+function maybeSendExit(): void {
+	if (pendingExitCode === null || exitMessageSent || pendingIpcMessages > 0) {
+		return;
+	}
+
+	sendExitMessage(pendingExitCode);
+}
+
+function sendExitMessage(exitCode: number): void {
+	exitMessageSent = true;
+	pendingExitCode = null;
+
+	if (hardExitTimer) {
+		clearTimeout(hardExitTimer);
+		hardExitTimer = null;
+	}
+
+	sendMessage({ type: "exit", exitCode }, () => {
+		setTimeout(() => {
+			quit();
+		}, 16);
+	});
 }
 
 function loadNodePty(pluginDir: string) {
-	// 策略 1: 尝试从插件目录的 node_modules 加载
 	try {
 		return require(path.join(pluginDir, "node_modules", "node-pty"));
-	} catch (e) {
-		console.error("加载插件目录 node-pty 失败:", e);
+	} catch (error) {
+		console.error("Failed to load node-pty from plugin directory:", error);
 	}
 
-	// 策略 2: 直接 require
 	try {
 		return require("node-pty");
-	} catch (e) {
-		console.error("直接加载 node-pty 失败:", e);
+	} catch (error) {
+		console.error("Failed to load node-pty directly:", error);
 	}
 
-	// 策略 3: fallback 开发目录
 	try {
 		return require(path.join(__dirname, "..", "node_modules", "node-pty"));
-	} catch (e) {
-		console.error("加载开发目录 node-pty 失败:", e);
+	} catch (error) {
+		console.error("Failed to load node-pty from development directory:", error);
 	}
 
-	throw new Error(`无法在这台电脑加载 node-pty 原生模块。请确保 .node 二进制文件已就绪。`);
+	throw new Error("Unable to load the node-pty native module on this machine.");
 }
 
 function detectShell(): string {
@@ -98,24 +173,34 @@ function detectShell(): string {
 		} catch {
 			return "powershell.exe";
 		}
-	} else if (process.platform === "darwin") {
-		return "/bin/zsh";
-	} else {
-		return "/bin/bash";
 	}
+
+	if (process.platform === "darwin") {
+		return "/bin/zsh";
+	}
+
+	return "/bin/bash";
 }
 
-function quit() {
+function quit(): void {
+	if (hardExitTimer) {
+		clearTimeout(hardExitTimer);
+		hardExitTimer = null;
+	}
+
 	if (ptyProcess) {
 		try {
 			ptyProcess.kill();
-		} catch (e) {}
+		} catch {
+			// Ignore double-dispose races.
+		}
 		ptyProcess = null;
 	}
+
 	process.exit(0);
 }
 
-// 如果父进程意外断开，自动退出
 process.on("disconnect", () => {
 	quit();
 });
+
